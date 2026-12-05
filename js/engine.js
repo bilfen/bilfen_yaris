@@ -375,7 +375,10 @@
     (function loop(now) {
       requestAnimationFrame(loop);
       var dt = Math.min(0.05, (now - self.last) / 1000); self.last = now;
-      if (self.world) {
+      if (self.sim) {
+        if (!self.sim.paused) self.sim.update(dt);
+        self.renderer.render(self.sim.scene, self.sim.camera);
+      } else if (self.world) {
         if (!self.paused) self.update(dt);
         self.renderer.render(self.scene, self.camera);
       }
