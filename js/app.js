@@ -12,8 +12,7 @@
   };
   Audio.muted = store.get("muted", false);
 
-  var FLIGHT = THEMES.length, NCARDS = THEMES.length + 1, sim = null, flightMode = false;
-  var screen = "menu", sel = store.get("lastTheme", 0), current = sel, attractTimer = null, game;
+  var screen = "menu", sel = (store.get("lastTheme", 0) | 0) % THEMES.length, current = sel, attractTimer = null, game;
   var hasTouch = ("ontouchstart" in window) || (window.matchMedia && matchMedia("(pointer: coarse)").matches);
   if (hasTouch) document.body.classList.add("has-touch");
 
@@ -43,72 +42,29 @@
       b.addEventListener("click", function () { Audio.unlock(); select(i); startRace(i); });
       wrap.appendChild(b);
     });
-    var fb = document.createElement("button");
-    fb.className = "rcard wide"; fb.setAttribute("role", "option");
-    fb.style.setProperty("--a", "#4aa7e0"); fb.style.setProperty("--b", "#0b2d5b");
-    fb.innerHTML = '<span class="num">7</span><span class="tag">YENİ · SİMÜLATÖR</span><span class="emo">✈️</span><h3>Şehir Uçuşu</h3><p><b>Uçuş Simülatörü</b> · Havalimanından kalk, gökdelenlerin arasında serbestçe uç ve piste geri in. Klavyeyle ya da micro:bit\'i eğerek kumanda et!</p>' +
-      '<span class="best">🛫 Kalkış · 🏙️ Serbest uçuş · 🛬 İniş · 🔌 micro:bit destekli</span>';
-    fb.addEventListener("mouseenter", function () { if (!hasTouch) select(FLIGHT); });
-    fb.addEventListener("click", function () { Audio.unlock(); select(FLIGHT); startRace(FLIGHT); });
-    wrap.appendChild(fb);
     select(sel, true);
   }
   function select(i, quiet) {
-    sel = (i + NCARDS) % NCARDS;
+    sel = (i + THEMES.length) % THEMES.length;
     var cards = $("cards").children;
     for (var k = 0; k < cards.length; k++) cards[k].classList.toggle("sel", k === sel);
     if (!quiet) Audio.sfx("select");
     if (screen === "menu") {
       clearTimeout(attractTimer);
-      attractTimer = setTimeout(function () { if (screen === "menu" && current !== sel && sel !== FLIGHT) { current = sel; game.load(THEMES[sel].id, "attract"); } }, quiet ? 0 : 350);
+      attractTimer = setTimeout(function () { if (screen === "menu" && current !== sel) { current = sel; game.load(THEMES[sel].id, "attract"); } }, quiet ? 0 : 350);
     }
   }
   function showMenu() {
-    exitFlight();
     screen = "menu";
-    ["hud", "pause", "result", "countdown", "touch", "crash"].forEach(function (id) { $(id).hidden = true; });
+    ["hud", "pause", "result", "countdown", "touch"].forEach(function (id) { $(id).hidden = true; });
     $("menu").hidden = false;
     buildCards();
-    current = sel === FLIGHT ? 0 : sel; game.load(THEMES[current].id, "attract");
+    current = sel; game.load(THEMES[current].id, "attract");
     Audio.engineSet(0, false, false);
   }
 
-  /* ---------- uçuş simülatörü ---------- */
-  function startFlight() {
-    clearTimeout(attractTimer);
-    store.set("lastTheme", FLIGHT);
-    screen = "loading";
-    ["menu", "result", "pause", "crash", "hud", "touch"].forEach(function (id) { $(id).hidden = true; });
-    $("loading").hidden = false;
-    setTimeout(function () {
-      exitFlight();
-      game.dispose(); current = -1;
-      sim = new BY.Flight();
-      sim.onCrash = function (why, st) {
-        setTimeout(function () {
-          if (!sim || !sim.crashed) return;
-          $("cWhy").textContent = why;
-          $("cTime").textContent = Math.round(st.t) + " sn"; $("cAlt").textContent = Math.round(st.alt) + " m"; $("cLand").textContent = st.landings;
-          screen = "crash"; openModal("crash");
-        }, 1500);
-      };
-      game.sim = sim; flightMode = true;
-      Audio.engineStart("moto");
-      $("loading").hidden = true; $("fhud").hidden = false;
-      screen = "flight";
-    }, 60);
-  }
-  function exitFlight() {
-    if (!sim) return;
-    game.sim = null; sim.dispose(); sim = null; flightMode = false;
-    $("fhud").hidden = true; $("crash").hidden = true;
-    Audio.engineStop();
-  }
-  $("fMb").addEventListener("click", function () { if (sim) sim.connectMicrobit(); });
-
   /* ---------- yarış ---------- */
   function startRace(i) {
-    if (i === FLIGHT) { startFlight(); return; }
     clearTimeout(attractTimer);
     sel = current = i; store.set("lastTheme", i);
     screen = "loading";
@@ -242,18 +198,11 @@
 
   /* ---------- modallar (ok tuşlarıyla gezilebilir) ---------- */
   var modalSel = 0;
-  function modalBtns() { var m = $(screen === "pause" ? "pause" : screen === "crash" ? "crash" : "result"); return m.querySelectorAll("[data-act]"); }
+  function modalBtns() { var m = $(screen === "pause" ? "pause" : "result"); return m.querySelectorAll("[data-act]"); }
   function openModal(id) { $(id).hidden = false; modalSel = 0; paintModal(); }
   function paintModal() { var b = modalBtns(); for (var i = 0; i < b.length; i++) b[i].classList.toggle("sel", i === modalSel); }
   function doAct(act) {
     Audio.unlock();
-    if (flightMode && sim) {
-      $("pause").hidden = true; $("crash").hidden = true;
-      if (act === "menu") { showMenu(); return; }
-      if (act === "restart") { sim.reset(); sim.plane.root.visible = true; Audio.engineStart("moto"); }
-      if (act === "fair") { sim.continueAir(); Audio.engineStart("moto"); }
-      sim.paused = false; screen = "flight"; return;
-    }
     if (act === "resume") { $("pause").hidden = true; screen = "race"; game.setPaused(false); }
     else if (act === "restart") { game.setPaused(false); startRace(sel); }
     else if (act === "next") { game.setPaused(false); select(sel + 1, true); startRace(sel); }
@@ -261,7 +210,6 @@
   }
   document.querySelectorAll("[data-act]").forEach(function (b) { b.addEventListener("click", function () { doAct(b.dataset.act); }); });
   function pause() {
-    if (screen === "flight" && sim && !sim.crashed) { screen = "pause"; sim.paused = true; Audio.engineSet(0, false, false); openModal("pause"); return; }
     if (screen !== "race" || game.state === "finished") return;
     screen = "pause"; game.setPaused(true); openModal("pause");
   }
@@ -277,7 +225,7 @@
       if (k === "ArrowLeft" || k === "ArrowUp") select(sel - 1);
       else if (k === "ArrowRight" || k === "ArrowDown") select(sel + 1);
       else if (k === "Enter" || k === " ") startRace(sel);
-      else if (k >= "1" && k <= "7") { select(+k - 1); startRace(+k - 1); }
+      else if (k >= "1" && k <= "6") { select(+k - 1); startRace(+k - 1); }
       return;
     }
     if (screen === "race" || screen === "intro") {
@@ -286,35 +234,23 @@
       else if (k === "Escape" || k === "p" || k === "P") pause();
       return;
     }
-    if (screen === "flight" && sim) {
-      var fk = flightKey(k); if (fk) { sim.keys[fk] = true; e.preventDefault(); }
-      if (k === "c" || k === "C" || k === "v" || k === "V") { sim.camMode = 1 - sim.camMode; sim.camPos = null; }
-      else if (k === "i" || k === "I") { sim.mb.invert = !sim.mb.invert; sim.msg("micro:bit burun yönü " + (sim.mb.invert ? "ters çevrildi" : "normale döndü"), 2); }
-      else if (k === "Escape" || k === "p" || k === "P") pause();
-      return;
-    }
-    if (screen === "pause" || screen === "result" || screen === "crash") {
+    if (screen === "pause" || screen === "result") {
       var b = modalBtns();
       if (k === "ArrowLeft" || k === "ArrowUp") { modalSel = (modalSel - 1 + b.length) % b.length; paintModal(); Audio.sfx("select"); }
       else if (k === "ArrowRight" || k === "ArrowDown") { modalSel = (modalSel + 1) % b.length; paintModal(); Audio.sfx("select"); }
       else if (k === "Enter" || k === " ") doAct(b[modalSel].dataset.act);
-      else if (k === "Escape") doAct(screen === "pause" ? "resume" : screen === "crash" ? "restart" : "menu");
+      else if (k === "Escape") doAct(screen === "pause" ? "resume" : "menu");
     }
   });
-  function flightKey(k) {
-    return { ArrowLeft: "left", ArrowRight: "right", ArrowUp: "up", ArrowDown: "down", w: "thrUp", W: "thrUp", s: "thrDown", S: "thrDown" }[k];
-  }
   window.addEventListener("keyup", function (e) {
-    if (sim) { var fk = flightKey(e.key); if (fk) sim.keys[fk] = false; }
     if (e.key === "ArrowLeft") setKey("left", false);
     else if (e.key === "ArrowRight") setKey("right", false);
   });
   window.addEventListener("blur", function () {
     if (game) { setKey("left", false); setKey("right", false); }
-    if (sim) for (var kk in sim.keys) sim.keys[kk] = false;
-    if (screen === "race" || screen === "flight") pause();
+    if (screen === "race") pause();
   });
-  document.addEventListener("visibilitychange", function () { if (document.hidden && (screen === "race" || screen === "flight")) pause(); });
+  document.addEventListener("visibilitychange", function () { if (document.hidden && screen === "race") pause(); });
 
   /* ---------- dokunmatik ---------- */
   [["tLeft", "left"], ["tRight", "right"]].forEach(function (p) {
